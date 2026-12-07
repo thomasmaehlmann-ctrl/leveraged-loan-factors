@@ -11,7 +11,9 @@ Universe   positions of direct lending BDCs in European currencies (EUR, GBP, CH
 Returns    in loan currency (prices converted with quarter-end exchange rates), i.e. without currency effects
 Position   BDC x position key x currency; revolvers, delayed-draw tranches, bonds and equipment financings excluded
 Coupon     tagged InvestmentInterestRate, else the rate stated in the identifier, else 3-month base rate of the
-           currency (FRED) plus the spread stated in the identifier, else median of the BDC, currency and quarter
+           currency (FRED) plus the spread stated in the identifier, else the base rate plus the position's median
+           implied spread, else median of the BDC, currency and quarter; stated coupons above zero but below
+           --min-coupon (1.5% p.a.) are implausible and treated as missing
 Distress   BDCs do not tag non-accrual status: loans described as non-accrual or valued below --nonaccrual-price
            (70) earn no income; distressed exits are realized at --recovery (70.8% of par, the estimate from the
            US N-PORT data), capped at the last valuation
@@ -85,6 +87,8 @@ def main() -> None:
     ap.add_argument("--no-collapse-filter", action="store_true",
                     help="keep temporary collapses of prices (robustness of the reporting-error rule)")
     ap.add_argument("--no-imputed", action="store_true", help="drop positions whose coupon had to be imputed")
+    ap.add_argument("--min-coupon", type=float, default=1.5,
+                    help="stated coupons above zero but below this (%% p.a.) are treated as missing")
     ap.add_argument("--ccy", nargs="*", default=None, help="restrict to these loan currencies (e.g. EUR GBP)")
     ap.add_argument("--first-lien-only", action="store_true", help="only positions identified as first lien")
     ap.add_argument("--exclude-manager", nargs="*", default=None, help="managers to leave out (e.g. BLACKSTONE)")
@@ -146,13 +150,27 @@ def main() -> None:
         base = base_rates(sorted(set(p["ccy"].unique()) | set(BASE)), args.user_agent)
         base.to_csv(out / "base_rates.csv", index=False)        # reusable with --base-csv
     p = p.merge(base, on=["month_end", "ccy"], how="left")
+    # implausible stated coupons (above zero but below --min-coupon % p.a., e.g. a floor or a mis-scaled tag) are
+    # treated as missing; zero coupons are kept (non-accrual)
+    bad = p["coupon"].gt(0) & p["coupon"].lt(args.min_coupon)
+    print(f"Stated coupons below {args.min_coupon:g}% p.a. treated as missing: {int(bad.sum()):,}")
+    p.loc[bad, "coupon"] = np.nan
     src = np.where(p["coupon"].notna(), p["rate_src"].fillna("tag"), "none")
     from_spread = p["coupon"].isna() & p["spread"].notna() & p["base"].notna()
     p.loc[from_spread, "coupon"] = p.loc[from_spread, "base"].clip(lower=0) + p.loc[from_spread, "spread"]
     src = np.where(from_spread, "base + spread", src)
-    for grp in (["cik", "key", "ccy"], ["cik", "ccy", "month_end"], ["ccy", "month_end"]):
+    # missing coupons: (1) the position's median implied spread over the base rate, plus the current base rate,
+    # so that the coupon follows the rate cycle; (2) median of the BDC, currency and quarter-end; (3) median of the
+    # currency and quarter-end
+    imp_sp = (p["coupon"] - p["base"]).where(p["coupon"].gt(0) & p["base"].notna())
+    pos_sp = imp_sp.groupby([p["cik"], p["key"], p["ccy"]]).transform("median")
+    miss = p["coupon"].isna() & pos_sp.notna() & p["base"].notna()
+    p.loc[miss, "coupon"] = p.loc[miss, "base"].clip(lower=0) + pos_sp[miss]
+    src = np.where(miss, "imputed", src)
+    for grp in (["cik", "ccy", "month_end"], ["ccy", "month_end"]):
         miss = p["coupon"].isna()
-        p.loc[miss, "coupon"] = p.groupby(grp)["coupon"].transform("median")[miss]
+        p.loc[miss, "coupon"] = p[p["coupon"].gt(0)].groupby(grp)["coupon"].median().reindex(
+            pd.MultiIndex.from_frame(p.loc[miss, grp])).to_numpy()
         src = np.where(miss & p["coupon"].notna(), "imputed", src)
     print("Coupon source (share of positions):")
     print(pd.Series(src).value_counts(normalize=True).round(3).to_string())
@@ -179,11 +197,16 @@ def main() -> None:
     pos = pd.DataFrame({
         "FUND_KEY": p["cik"].astype(str), "borrower": p["key"] + "|" + p["ccy"], "month_end": p["month_end"],
         "manager": p["manager"], "par": p["par_usd"], "value": p["par_usd"] * p["price"] / 100, "price": p["price"],
-        "coupon": np.where(na, 0.0, p["coupon"]), "default": na, "pik": p["pik"], "ccy": p["ccy"]})
+        "coupon": np.where(na, 0.0, p["coupon"]), "default": na, "pik": p["pik"], "ccy": p["ccy"],
+        "pik_tagged": p["pik_tagged"] if "pik_tagged" in p else False})
     print(f"Positions: {len(pos):,}; BDCs {pos['FUND_KEY'].nunique()}; managers {pos['manager'].nunique()}; "
           f"quarter-ends {pos['month_end'].nunique()}; treated as non-accrual {pos['default'].mean():.1%} "
           f"(stated {p['nonaccrual'].mean():.1%}); coupon still missing {pos['coupon'].isna().mean():.1%}")
     pos = pos[pos["coupon"].notna()]
+    if "pik_tagged" in p:
+        cov = p.groupby("month_end")["pik_tagged"].mean()
+        print(f"Positions with a tagged PIK rate: {cov.iloc[-1]:.0%} in the last quarter-end "
+              f"({cov.min():.0%} to {cov.max():.0%} over the sample)")
 
     pos = di.add_cost_basis(pos)
     rec = args.recovery
@@ -317,9 +340,17 @@ def main() -> None:
     pc = pos[pos["month_end"] > pd.Timestamp(args.start) - pd.offsets.QuarterEnd(1)]
     tot = pc.groupby("month_end")["cost"].sum()
     bar["marked < 80 % cost"] = pc[pc["price"] < 80].groupby("month_end")["cost"].sum().reindex(tot.index, fill_value=0) / tot * 100
+    # PIK share among BDCs that tag PIK rates in that quarter (robust to the spread of the tag over time)
+    tagging = pc.groupby(["month_end", "FUND_KEY"])["pik_tagged"].transform("max").astype(bool)
+    pt = pc[tagging]
+    if len(pt):
+        par_t = pt.groupby("month_end")["par"].sum()
+        bar["PIK % par (tagging BDCs)"] = pt[pt["pik"].astype(bool)].groupby("month_end")["par"].sum() \
+            .reindex(par_t.index, fill_value=0) / par_t * 100
+        bar["share of par in tagging BDCs %"] = (par_t / pc.groupby("month_end")["par"].sum() * 100).reindex(bar.index)
     bar.to_csv(out / "credit_health_barometer.csv")
-    cols = [c for c in ["marked < 80 % cost", "marked < 90 % cost", "PIK % par", "T4Q realized (cost) % (VW)",
-                        "T4Q unrealized % (VW)"] if c in bar]
+    cols = [c for c in ["marked < 80 % cost", "marked < 90 % cost", "PIK % par", "PIK % par (tagging BDCs)",
+                        "share of par in tagging BDCs %", "T4Q realized (cost) % (VW)", "T4Q unrealized % (VW)"] if c in bar]
     print(f"\n=== Credit health barometer ({'European' if args.region == 'europe' else 'US'} direct lending in BDCs) ===")
     print(bar[cols].round(2).to_string())
     print(f"\nSaved in {out}")

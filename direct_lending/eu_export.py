@@ -60,6 +60,18 @@ CHANGES = {
         "for European and other currencies. Positions are found again more reliably.",
         "Effect: main index 9.88% p.a. (9.91% in version 2026.12); value-weighted index 9.09% (9.54%).",
     ],
+    "2026.12.2": [
+        "New quarter: returns for Q3 2026 (BDC filings in the SEC Financial Statement and Notes data set 2026_11).",
+        "Barometer: share of loans with payment-in-kind interest (% of par), from the XBRL fact "
+        "InvestmentInterestRatePaidInKind, for all BDCs and for the BDCs that tag PIK rates.",
+        "Coupons: stated coupons above zero but below 1.5% p.a. (for example interest rate floors or mis-scaled tags) "
+        "are treated as missing, and missing coupons are estimated as the 3-month base rate plus the position's median "
+        "spread over the base rate before falling back to medians of the BDC or currency. Version 2026.12.1 assigned "
+        "near-zero coupons to some positions and used a position's median coupon across all quarters, which "
+        "understated income in 2023 and 2024, when base rates were higher.",
+        "Effect over the quarters of version 2026.12.1: main index 10.09% p.a. (9.88%); mean revision of quarterly "
+        "returns +0.05 percentage points, largest 0.14 (Q4 2023).",
+    ],
 }
 COMP = {"total": "total", "income": "income", "accretion": "accretion", "price_ret": "price",
         "realized_cost": "realized", "unrealized_cost": "unrealized"}
@@ -162,7 +174,9 @@ def main() -> None:
     b = pd.read_csv(main_dir / "credit_health_barometer.csv", index_col=0, parse_dates=True)
     keep = {"marked < 80 % cost": "marked_below_80_pct", "marked < 90 % cost": "marked_below_90_pct",
             "marked < 90 % cost (ex largest)": "marked_below_90_pct_ex_largest",
-            "T4Q realized (cost) % (VW)": "realized_t4q_pct", "T4Q unrealized % (VW)": "unrealized_t4q_pct"}
+            "T4Q realized (cost) % (VW)": "realized_t4q_pct", "T4Q unrealized % (VW)": "unrealized_t4q_pct",
+            "PIK % par": "pik_pct_par", "PIK % par (tagging BDCs)": "pik_pct_par_tagging_bdcs",
+            "share of par in tagging BDCs %": "pik_tagging_coverage_pct"}
     b = b[[c for c in keep if c in b]].rename(columns=keep)
     b.index = b.index.date
     b.index.name = "date"
@@ -228,14 +242,15 @@ def main() -> None:
                         "tranches, bonds, equipment finance and structured finance excluded",
             "returns": "in loan currency (fair values converted with quarter-end Federal Reserve H.10 rates)",
             "coupon": "tagged interest rate; else rate stated in the identifier; else 3-month base rate plus stated "
-                      "spread; else median of the BDC, currency and quarter",
+                      "spread; else base rate plus the position's median spread over the base rate; else median of "
+                      "the BDC, currency and quarter; stated coupons above zero and below 1.5% p.a. treated as missing",
             "repayment_threshold": 95, "distress_threshold": 80, "recovery_pct_of_par": 70.8,
             "non_accrual": "described as non-accrual or valued below 70 (BDCs do not tag non-accrual status)",
             "main_index": "equal-weighted across managers with at least 10 positions; value-weighted within managers",
             "largest_manager": largest.title(),
         },
         "summary": summary, "validation": val,
-        "open_items": ["PIK: include the XBRL fact InvestmentInterestRatePaidInKind before the next update"],
+        "open_items": [],
     }
     (out / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
@@ -275,7 +290,7 @@ the currency of each loan, gross of fees and unlevered, and reflect fund valuati
 | `opendl_europe_returns.csv` | Quarterly returns (decimal) of the main index `ew_managers` (equal-weighted across managers with at least 10 positions), `vw_all` and `vw_ex_largest`, with income, accretion, price, realized and unrealized components |
 | `opendl_europe_subindices.csv` | Value-weighted sub-indices: first lien only, EUR loans, GBP loans |
 | `opendl_europe_variants.csv` | Main and value-weighted index with a repayment threshold of 80 (upper bound) and with observed coupons only |
-| `opendl_europe_barometer.csv` | Loans marked below 80 and below 90 (% of estimated cost), trailing four-quarter realized and unrealized returns |
+| `opendl_europe_barometer.csv` | Loans marked below 80 and below 90 (% of estimated cost), trailing four-quarter realized and unrealized returns, share of loans with payment-in-kind interest (% of par; all BDCs and BDCs that tag PIK rates, with their share of par) |
 | `opendl_europe_universe.csv` | Positions, BDCs, managers, market value, median price and coupon, currency mix, share of the largest manager |
 | `metadata.json` | Specification, summary and validation statistics |
 
@@ -292,10 +307,6 @@ estimated cost basis follow OpenDL US (Registered Fund Direct Lending Index).
 
 {validation_text}No third-party index data are included in this release.
 {changes_text}
-## Open items
-
-- Payment-in-kind interest: the XBRL fact InvestmentInterestRatePaidInKind will be included from the next update.
-
 ## License
 
 CC BY 4.0. Please cite this release by its DOI.
