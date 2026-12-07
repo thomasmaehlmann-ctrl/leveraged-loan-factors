@@ -9,8 +9,8 @@ abstract: >-
 authors:
   - family-names: "Mählmann"
     given-names: "Thomas"
-version: "v2026.12.4"
-date-released: "2026-11-23"
+version: "v2026.12.6"
+date-released: "2026-12-07"
 license: MIT
 repository-code: "https://github.com/thomasmaehlmann-ctrl/leveraged-loan-factors"
 url: "https://loanfactors.org"
