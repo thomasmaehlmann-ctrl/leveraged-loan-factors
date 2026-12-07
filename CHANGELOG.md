@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.6
+- OpenDL Europe v2026.12.2 and OpenDL US BDC v2026.12.1 (data releases): returns for Q3 2026, PIK share in the barometers
+- `direct_lending/eu_index.py`: stated coupons above zero but below 1.5% p.a. treated as missing (`--min-coupon`); missing coupons estimated as the 3-month base rate plus the position's median spread over the base rate before falling back to medians of the BDC or currency
+- `direct_lending/eu_export.py`, `direct_lending/us_bdc_export.py`: release notes for the new versions; coupon specification in `metadata.json`
+- `website/make_dl_web.py`: PIK share in the web data and barometer tables of OpenDL Europe and OpenDL US BDC
+- `website/make_press_charts.py` (new): press charts, start-page credit health chart and social preview image from the releases
+- v2026.12.5 was tagged before these files were uploaded and contains no changes; it is superseded by this release
+
 ## v2026.12.4
 - OpenDL US BDC (BDC US Direct Lending Index): `us_bdc_export.py` (data release), `eu_index.py --region us --cdli` (comparison with the CDLI)
 - `us_vehicles.py`: same borrowers in registered funds (N-PORT) and BDCs; position-level comparison with the median BDC of other managers (main measure); first quarter 2026 and decomposition; `--single-facility`, `--bdc-first-lien`
