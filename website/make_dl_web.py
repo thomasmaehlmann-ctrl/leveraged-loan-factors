@@ -10,6 +10,9 @@ Outputs (in the site folder)
     img/dl_index.svg          cumulative value of the three indices (and the leveraged loan market, optional)
     img/dl_barometer.svg      non-accruals and loans marked below 90 (all managers and without Cliffwater)
 
+PIK: the barometers of OpenDL Europe and OpenDL US BDC include the share of loans with payment-in-kind interest
+(% of par, BDCs that tag PIK rates); key figure "pik_pct" and a barometer column on the index pages.
+
 OpenDL Europe (--eu-release): data/dl_eu.json, data/dl_eu_series.json, img/dl_eu_index.svg,
 img/dl_eu_barometer.svg, and with both releases img/dl_overview.svg (main indices of Europe and the US).
 
@@ -243,6 +246,8 @@ def eu_web(rel: Path, site: Path, us_rel: Path | None) -> None:
                 "largest_share_pct": round(float(lu["largest_manager_share"]) * 100),
                 "share_eur_pct": round(float(lu["share_eur"]) * 100), "share_gbp_pct": round(float(lu["share_gbp"]) * 100),
                 "below90_pct": round(float(lb["marked_below_90_pct"]), 1),
+                "pik_pct": (round(float(lb["pik_pct_par_tagging_bdcs"]), 1) if "pik_pct_par_tagging_bdcs" in lb
+                            and pd.notna(lb["pik_pct_par_tagging_bdcs"]) else None),
                 "below80_pct": round(float(lb["marked_below_80_pct"]), 1)},
         "validation": val,
         "quarters": [{"q": qlab(d), "ew": round(m.loc[d, "total"] * 100, 2), "ew_income": round(m.loc[d, "income"] * 100, 2),
@@ -274,13 +279,15 @@ def eu_web(rel: Path, site: Path, us_rel: Path | None) -> None:
                                  **{c: [clean(x) for x in g[c]] for c in ["total", "income", "price"]}}
     blab = {"marked_below_80_pct": "Loans marked below 80 (% of cost)", "marked_below_90_pct": "Loans marked below 90 (% of cost)",
             "realized_t4q_pct": "Realized gains/losses, last 4 quarters (%)",
-            "unrealized_t4q_pct": "Unrealized gains/losses, last 4 quarters (%)"}
+            "unrealized_t4q_pct": "Unrealized gains/losses, last 4 quarters (%)",
+            "pik_pct_par_tagging_bdcs": "PIK interest (% of par, BDCs that tag PIK rates)"}
     baro = {"q": [qlab(d) for d in bar.index], "metrics": {}}
     for c, lab in blab.items():
         if c in bar:
             ex = c + "_ex_largest"
             baro["metrics"][c] = {"label": lab, "all": [None if pd.isna(x) else round(float(x), 3) for x in bar[c]],
-                                  "ex": ([None if pd.isna(x) else round(float(x), 3) for x in bar[ex]] if ex in bar else None)}
+                                  "ex": ([None if pd.isna(x) else round(float(x), 3) for x in bar[ex]] if ex in bar else None),
+                                  **({"all_label": "BDCs that tag PIK rates"} if c.startswith("pik") else {})}
     universe = {"q": [qlab(d) for d in uni.index],
                 **{c: [None if pd.isna(x) else round(float(x), 4) for x in uni[c]]
                    for c in ["positions", "bdcs", "managers", "market_value_usd_bn", "largest_manager_share"] if c in uni}}
@@ -358,7 +365,9 @@ def usbdc_web(rel: Path, site: Path) -> None:
                 "market_value_bn": round(float(lu["market_value_usd_bn"]), 1),
                 "largest_share_pct": round(float(lu["largest_manager_share"]) * 100),
                 "below90_pct": round(float(lb["marked_below_90_pct"]), 1),
-                "below80_pct": round(float(lb["marked_below_80_pct"]), 1)},
+                "below80_pct": round(float(lb["marked_below_80_pct"]), 1),
+                "pik_pct": (round(float(lb["pik_pct_par_tagging_bdcs"]), 1) if "pik_pct_par_tagging_bdcs" in lb
+                            and pd.notna(lb["pik_pct_par_tagging_bdcs"]) else None)},
         "validation": meta.get("validation", {}),
         "quarters": [{"q": qlab(d), "ew": round(m.loc[d, "total"] * 100, 2), "ew_income": round(m.loc[d, "income"] * 100, 2),
                       "ew_price": round(m.loc[d, "price"] * 100, 2),
@@ -390,13 +399,15 @@ def usbdc_web(rel: Path, site: Path) -> None:
                                  **{c: [clean(x) for x in g[c]] for c in ["total", "income", "price"]}}
     blab = {"marked_below_80_pct": "Loans marked below 80 (% of cost)", "marked_below_90_pct": "Loans marked below 90 (% of cost)",
             "realized_t4q_pct": "Realized gains/losses, last 4 quarters (%)",
-            "unrealized_t4q_pct": "Unrealized gains/losses, last 4 quarters (%)"}
+            "unrealized_t4q_pct": "Unrealized gains/losses, last 4 quarters (%)",
+            "pik_pct_par_tagging_bdcs": "PIK interest (% of par, BDCs that tag PIK rates)"}
     baro = {"q": [qlab(d) for d in bar.index], "metrics": {}}
     for c, lab in blab.items():
         if c in bar:
             ex = c + "_ex_largest"
             baro["metrics"][c] = {"label": lab, "all": [None if pd.isna(x) else round(float(x), 3) for x in bar[c]],
-                                  "ex": ([None if pd.isna(x) else round(float(x), 3) for x in bar[ex]] if ex in bar else None)}
+                                  "ex": ([None if pd.isna(x) else round(float(x), 3) for x in bar[ex]] if ex in bar else None),
+                                  **({"all_label": "BDCs that tag PIK rates"} if c.startswith("pik") else {})}
     universe = {"q": [qlab(d) for d in uni.index],
                 **{c: [None if pd.isna(x) else round(float(x), 4) for x in uni[c]]
                    for c in ["positions", "bdcs", "managers", "market_value_usd_bn", "largest_manager_share"] if c in uni}}
